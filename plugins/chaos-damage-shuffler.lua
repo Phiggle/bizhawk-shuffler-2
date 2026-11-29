@@ -5794,12 +5794,17 @@ local gamedata = {
 		maxlives=function() return 5 end,
 		ActiveP1=function() return true end, -- p1 is always active!
 	},
-	['Aliens_ARC']={ -- Aliens (World set 1) (Arcade)
+	['Aliens_ARC']={ -- Aliens (Arcade)
 		func=singleplayer_withlives_swap,
 		p1gethp=function() return memory.read_u8(0x1502, "konami_cpu : ram : 0x400-0x1FFF") end,
 		p1getlc=function() return memory.read_u8(0x1501, "konami_cpu : ram : 0x400-0x1FFF") end,
 		maxhp=function() return 8 end,
-		gmode=function() return memory.read_u8(0x040B, "konami_cpu : ram : 0x400-0x1FFF") == 1 end,
+		gmode=function() return memory.read_u8(0x0400, "konami_cpu : ram : 0x400-0x1FFF") == 1 end,
+		swap_exceptions=function()
+			--overhealing rolls over into an extra life; block the specific situation where health is lost because a life was gained
+			local health_1p_changed, health_1p_curr, health_1p_prev = update_prev('health_1p', memory.read_u8(0x1502, "konami_cpu : ram : 0x400-0x1FFF"))
+			local lives_1p_changed, lives_1p_curr, lives_1p_prev = update_prev('lives_1p', memory.read_u8(0x1501, "konami_cpu : ram : 0x400-0x1FFF"))
+			return lives_1p_changed and health_1p_changed and lives_1p_curr > lives_1p_prev and health_1p_curr < health_1p_prev end,
 		CanHaveInfiniteLives=true,
 		p1livesaddr=function() return 0x1501 end,
 		LivesWhichRAM=function() return "konami_cpu : ram : 0x400-0x1FFF" end,
