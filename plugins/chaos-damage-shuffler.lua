@@ -164,6 +164,7 @@ plugin.description =
 	-Aladdin (Genesis/Mega Drive), 1p
 	-Aladdin (SNES), 1p
 	-Alien Hominid (GBA), 1p
+	-Aliens (Arcade), 1p
 	-Alundra (PSX), 1p, supports patched versions (e.g., Unworked Designs)
 	-Anticipation (NES), up to 4 players, shuffles on incorrect player answers, correct CPU answers, and running out of time.
 	-Arkanoid: Doh it Again (SNES), 1p
@@ -184,6 +185,7 @@ plugin.description =
 	-Bubsy in Fractured Furry Tales (Jaguar), 1p
 	-Bubsy 3D: Furbitten Planet (PS1), 1p
 	-Bucky O'Hare (NES), 1p
+	-Bucky O'Hare (Arcade), 1p
 	-Bugs Bunny: Birthday Blowout (NES), 1p
 	-Bugs Bunny: Crazy Castle (NES), 1p
 	-Captain Novolin (SNES), 1p
@@ -2835,6 +2837,10 @@ local gamedata = {
 			if gamestate==7 then -- during gameplay
 				-- shuffle on active player damage until player's team is wiped out
 				if p1_m1_health_curr + p1_m2_health_curr + p1_m3_health_curr > -3 then -- a player is out at -1 health, so a fully ko'd team would be at -1*3
+					-- suppress shuffling on chip damage to active player from near missed catches. address dependent on active character
+					local chip_damage_address = 0x005BAD + activeplayer
+					if memory.read_u8(chip_damage_address, "m68000 : ram : 0x100000-0x10FFFF") == 64 then return false end
+					
 					-- shuffle if the active player takes damage, ignoring damage to rest of the team
 					if activeplayer == 0 then
 						if p1_m1_health_changed and p1_m1_health_curr < p1_m1_health_prev then return true end
@@ -6460,7 +6466,7 @@ local gamedata = {
 		p1gethp=function() return 1 end, -- the energy meter drains regularly, so it is not particularly useful to treat as a standard health bar
 		p1getlc=function() return memory.read_u8(0x07D2, "RAM") end,
 		maxhp=function() return 1 end,
-		gmode=function() return memory.read_u8(0x07DF, "RAM")==0 end, -- game is playing, not in opening demo
+		gmode=function() return memory.read_u8(0x07DF, "RAM")~=255 end, -- game is playing, not in opening demo
 		other_swaps=function()
 			-- current form is stored as the tens digit when read as hex; the units digit is used to determine if player is swimming
 			local form_changed, form_curr, form_prev = update_prev('form', (memory.read_u8(0x007C, "RAM") & 0xF0)>>4) -- read only tens digit
@@ -6576,6 +6582,23 @@ local gamedata = {
 		LivesWhichRAM=function() return "RAM" end,
 		p1livesaddr=function() return 0x004C end,
 		maxlives=function() return 69 end, -- true max is 99
+		ActiveP1=function() return true end, -- p1 is always active!
+	},
+	['BuckyOHare_ARC']={ -- Bucky O'Hare (ver EAB)
+		func=singleplayer_withlives_swap,
+		p1gethp=function() return memory.read_u8(0x000946, "m68000 : ram : 0x80000-0x8FFFF") end,
+		p1getlc=function() return memory.read_u8(0x000945, "m68000 : ram : 0x80000-0x8FFFF") end, 
+		maxhp=function() return 5 end,
+		swap_exceptions=function()
+			--overhealing rolls over into an extra life; block the specific situation where health is lost because a life was gained
+			local health_1p_changed, health_1p_curr, health_1p_prev = update_prev('health_1p', memory.read_u8(0x000946, "m68000 : ram : 0x80000-0x8FFFF"))
+			local lives_1p_changed, lives_1p_curr, lives_1p_prev = update_prev('lives_1p', memory.read_u8(0x000945, "m68000 : ram : 0x80000-0x8FFFF"))
+			return lives_1p_changed and health_1p_changed and lives_1p_curr > lives_1p_prev and health_1p_curr < health_1p_prev end,
+		gmode=function() return memory.read_u8(0x000072, "m68000 : ram : 0x80000-0x8FFFF") == 1 end, -- prevent shuffling during attract sequence
+		CanHaveInfiniteLives=true,
+		p1livesaddr=function() return 0x000051 end, -- unlimited credits given to allow for character switching
+		LivesWhichRAM=function() return "m68000 : ram : 0x80000-0x8FFFF" end,
+		maxlives=function() return 69 end,
 		ActiveP1=function() return true end, -- p1 is always active!
 	},
 	['DynamiteHeaddy_GEN']={ -- Dynamite Headdy, Genesis
@@ -7123,6 +7146,23 @@ local gamedata = {
 		-- continues function like lives, -1 on gameover
 		-- 0x0472 is weapon ammo, 0x0474 is grenades
 		-- for flying stages, 0x16B4 is the ship health
+	},
+	['Aliens_ARC']={ -- Aliens (Arcade)
+		func=singleplayer_withlives_swap,
+		p1gethp=function() return memory.read_u8(0x1502, "konami_cpu : ram : 0x400-0x1FFF") end,
+		p1getlc=function() return memory.read_u8(0x1501, "konami_cpu : ram : 0x400-0x1FFF") end,
+		maxhp=function() return 8 end,
+		gmode=function() return memory.read_u8(0x0400, "konami_cpu : ram : 0x400-0x1FFF") == 1 end, -- prevent shuffling during attract sequence
+		swap_exceptions=function()
+			--overhealing rolls over into an extra life; block the specific situation where health is lost because a life was gained
+			local health_1p_changed, health_1p_curr, health_1p_prev = update_prev('health_1p', memory.read_u8(0x1502, "konami_cpu : ram : 0x400-0x1FFF"))
+			local lives_1p_changed, lives_1p_curr, lives_1p_prev = update_prev('lives_1p', memory.read_u8(0x1501, "konami_cpu : ram : 0x400-0x1FFF"))
+			return lives_1p_changed and health_1p_changed and lives_1p_curr > lives_1p_prev and health_1p_curr < health_1p_prev end,
+		CanHaveInfiniteLives=true,
+		p1livesaddr=function() return 0x1501 end,
+		LivesWhichRAM=function() return "konami_cpu : ram : 0x400-0x1FFF" end,
+		maxlives=function() return 70 end,
+		ActiveP1=function() return true end, -- p1 is always active!
 	},
 	['LionKing_SNES']={ -- The Lion King, SNES
 		func=singleplayer_withlives_swap,
