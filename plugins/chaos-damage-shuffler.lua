@@ -5086,6 +5086,23 @@ local gamedata = {
 		maxlives = function() return 9 end,
 		ActiveP1 = function() return true end,
 	},
+	['QuizDragons_ARC']={ -- Quiz & Dragons: Capcom Quiz Game (Arcade)
+		func=singleplayer_withlives_swap,
+		p1gethp=function() return memory.read_u8(0x00E477, "m68000 : ram : 0xFF0000-0xFFFFFF") end,
+		p1getlc=function() return 1 end,
+		p1getcc=function() return memory.read_u8(0x00E01D, "m68000 : ram : 0xFF0000-0xFFFFFF") end,
+		maxhp=function() return 5 end,
+		gmode=function() return memory.read_u8(0x007FBB, "m68000 : ram : 0xFF0000-0xFFFFFF")==1 end, -- prevent shuffling on initial coin in
+		swap_exceptions=function()
+			-- prevent shuffle when game restarts on a new loop
+			local stage_changed, stage_curr, stage_prev = update_prev("stage", memory.read_u8(0x00E024, "m68000 : ram : 0xFF0000-0xFFFFFF"))	
+			return stage_changed and stage_curr < stage_prev end,
+		CanHaveInfiniteLives=true,
+		p1livesaddr=function() return 0x00E01D end, -- unlimited coins to allow for character switching
+		LivesWhichRAM=function() return "m68000 : ram : 0xFF0000-0xFFFFFF" end,
+		maxlives=function() return 69 end,
+		ActiveP1=function() return true end, -- p1 is always active!
+	},
 	['RadiantSilvergun_SAT']={ -- Radiant Silvergun (Japan) (Saturn)
 		func=singleplayer_withlives_swap,
 		p1gethp=function() return 1 end,
