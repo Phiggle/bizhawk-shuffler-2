@@ -6492,6 +6492,19 @@ local gamedata = {
 		LivesWhichRAM=function() return "RAM" end,
 		maxlives=function() return 9 end,
 		ActiveP1=function() return true end, -- p1 is always active!
+		cheats = {
+			AmmoRefill = {
+				--[[ Adds an axe to the stockpile when the player is out. Because it's possible to fill the stockpile entirely
+				such that you're no longer able to remove your axe, rather than constantly pushing the value to max we'll just
+				prevent it from being at zero. ]]
+				func = function() 
+				local axe_storage_address = 0x07CC 
+				if memory.read_u8(axe_storage_address, "RAM") == 0 then
+					memory.write_u8(axe_storage_address, 1, "RAM") 
+				end
+			end,
+			},
+		},
 	},
 	['PanicRestaurant_NES']={ -- Panic Restaurant
 		func=singleplayer_withlives_swap,
