@@ -5419,12 +5419,16 @@ local gamedata = {
 			-- update_prev set up because there could be further exceptions identified later
 		CanHaveInfiniteLives=false, -- Blades of Steel does not work this way.
 	},
-	['BonanzaBros_ARC']={ -- Bonanza Bros (US, Floppy DS3-5000-07d? Based)
+	['BonanzaBros_ARC']={ -- Bonanza Bros (Arcade)
 		func=singleplayer_withlives_swap,
 		p1gethp=function() return memory.read_u8(0x00059A, "m68000 : ram : 0xF00000-0xF3FFFF") end, -- lives
 		p1getlc=function() return memory.read_u8(0x038428, "m68000 : ram : 0x80000-0xBFFFF") end, -- coins: seems to revert if pushed too high at once
 		maxhp=function() return 9 end,
 		gmode=function() return memory.read_u8(0x000405, "m68000 : ram : 0xF00000-0xF3FFFF")==4 end,
+		swap_exceptions=function()
+			-- prevent shuffling on new loop
+			local stage_changed, stage_curr, stage_prev = update_prev('stage', memory.read_u8(0x038481, "m68000 : ram : 0x80000-0xBFFFF"))
+			return stage_changed and stage_curr < stage_prev end,
 		CanHaveInfiniteLives=true,
 		p1livesaddr=function() return 0x00059A end,
 		LivesWhichRAM=function() return "m68000 : ram : 0xF00000-0xF3FFFF" end,
