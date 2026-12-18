@@ -13,6 +13,7 @@ plugin.settings =
 	{ name='DebugSingleGame', type='boolean', label='Debugging: Rearm the shuffler logic even if no new game was loaded' },
 	{ name='SMW2YI_MiniBonusSwaps', type='boolean', label="Yoshi's Island: Shuffle on Mini Battle damage/loss", default=true},
 	{ name='IceClimberBonusSwaps', type='boolean', label="Ice Climber (NES): Shuffle on failing the bonus game"},
+	{ name='KirbysDreamCourseDedede', type='boolean', label="Kirby's Dream Course: Shuffle during the Dedede fight"},
 	{ name='LittleSamsonReviveFellas', type='boolean', label="QoL: Revive allies on swapping in after death"},
 	{ name='AdamantiumRageEnhanceHealing', type='boolean', label="QoL: Wolverine Adamantium Rage SNES: Greatly increases regeneration rate" },
 	{ name='GQ1NoRandomEncounters', type='boolean', label="QoL: Gargoyle's Quest 1: No random encounters" },
@@ -10299,12 +10300,26 @@ local gamedata = {
 		-- There are actual HP/damage mechanics in this game, but it feels wrong to shuffle someone twice for a single stroke?
 		-- Food address is 0x00D7F0 if someone wants to fight me over that
 		p1gethp=function() return (0 - memory.read_u8(0x00D9B2, "WRAM")) end,
-		-- Swapping on losing lives is irrelevant when you get a stroke when you lose a life anyway.
-		-- This could probably use health_swap but I want max/min hp for error checking ;-;
-		-- p1getlc=function() return memory.read_u8(0x00D7F4, "WRAM") end,
-		p1getlc=function() return 1 end,
+		-- Lives only matter in the final fight, and only if we want them to.
+		p1getlc=function() if get_setting("KirbysDreamCourseDedede") and memory.read_u8(0x00D7BE, "WRAM") == 0x08 then return memory.read_u8(0x00D7F4, "WRAM") else return 1 end end,
 		maxhp=function() return -1 end,
 		minhp=-99,
+		other_swaps=function()
+			-- Extra game over swap for the Dedede fight
+			if memory.read_u8(0x00D7BE, "WRAM") == 0x08 then
+				local game_state_changed, game_state_curr = update_prev("game_state", memory.read_u8(0x004F9D, "WRAM"))
+				if game_state_changed then
+					-- 9B is the game over screen, which is an appropriate point to shuffle
+					if game_state_curr == 0x9B then return true end
+					-- 0x8E is the course select screen, which comes after the continue screen, which is also the point at which a player with 0 lives would be given 2 lives
+					-- so we should spot-fix it to be a larger number of lives. Practically this shouldn't matter, but it's nice damnit
+					if game_state_curr == 0x8E and get_setting("InfiniteLives") then memory.writebyte(0x00D7F4, 69, "WRAM") end
+				end
+			end
+		end,
+		settings={'InfiniteLives','KirbysDreamCourseDedede'},
+		-- Don't shuffle during demos!
+		is_valid_gamestate=function() return memory.read_u8(0x0000C2, "WRAM") ~= 0x01 end,
 		CanHaveInfiniteLives=true,
 		p1livesaddr=function() return 0x00D7F4 end,
 		LivesWhichRAM=function() return "WRAM" end,
