@@ -11,8 +11,10 @@ plugin.settings =
 	{ name='BTSNESRash', type='boolean', label='BT SNES: I want Rash, pick 2P, give Pimple 1 HP'},
 	{ name='SuppressLog', type='boolean', label='Suppress "ROM unrecognized"/"on Level 1" logs'},
 	{ name='DebugSingleGame', type='boolean', label='Debugging: Rearm the shuffler logic even if no new game was loaded' },
+	{ name='GolfSwapOnHoleEnd', type='boolean', label='Golf Games: Shuffle on finishing a hole'},
 	{ name='SMW2YI_MiniBonusSwaps', type='boolean', label="Yoshi's Island: Shuffle on Mini Battle damage/loss", default=true},
 	{ name='IceClimberBonusSwaps', type='boolean', label="Ice Climber (NES): Shuffle on failing the bonus game"},
+	{ name='KirbysDreamCourseDedede', type='boolean', label="Kirby's Dream Course: Shuffle during the Dedede fight"},
 	{ name='LittleSamsonReviveFellas', type='boolean', label="QoL: Revive allies on swapping in after death"},
 	{ name='AdamantiumRageEnhanceHealing', type='boolean', label="QoL: Wolverine Adamantium Rage SNES: Greatly increases regeneration rate" },
 	{ name='GQ1NoRandomEncounters', type='boolean', label="QoL: Gargoyle's Quest 1: No random encounters" },
@@ -1846,7 +1848,7 @@ local function Pebble_Beach_Golf_Links_swap(gamemeta)
 			--console.log("P1 Strokes on hole "..hole.." has changed from "..prevPlayer1Strokes.." to "..player1Strokes);
 		end
 		if (player1StrokesChanged and (player1Strokes == (prevPlayer1Strokes + 1) or player1Strokes == (prevPlayer1Strokes + 2))) then
-			return true, gamemeta.delay;
+			if get_setting("GolfSwapOnHoleEnd") or not gamemeta.getPlayer1InHole() then return true, gamemeta.delay end
 		end
 	end
 end
@@ -4894,10 +4896,12 @@ local gamedata = {
 		func=Pebble_Beach_Golf_Links_swap,
 		getCurrentPlayer = function() return memory.read_bytes_as_array(0x03BA3C, 10, "Work Ram High") end,
 		getPlayer1 = function() return memory.read_bytes_as_array(0x03ABA4, 10, "Work Ram High") end,
-		getPlayer1Scores = function() return memory.read_bytes_as_array(0x03ABFA, 18, "Work Ram High") end,
+		getPlayer1Scores = function() return memory.read_bytes_as_array(0x03ABC4, 18, "Work Ram High") end,
+		getPlayer1InHole = function() if memory.read_u8(0x03AC54, "Work Ram High") == 0xFF then return true end end,
 		getHole = function() return memory.read_u8(0x00C003, "Work Ram Low") end,
 		getGameMode = function() return memory.read_u16_be(0x00A988, "Work Ram Low") end,
 		gmode = function() return memory.read_u16_be(0x00A988, "Work Ram Low") == 0x601 end,
+		settings={'GolfSwapOnHoleEnd'},
 		delay = 20,
 	},
 	['NBA_JAM_PS1']= { -- NBA Jam Tournament Edition, PS1
@@ -4921,11 +4925,14 @@ local gamedata = {
 			return math.min(-memory.read_u8(0x007006, "m68000 : ram : 0x100000-0x10FFFF"), -1)
 			end,
 		other_swaps=function()
-			-- to compensate for ignoring the first stroke, we shuffle one more time on a completed hole
-			local holecompleted_changed, holecompleted_curr, holecompleted_prev = update_prev('stagecompleted', memory.read_u8(0x007085, "m68000 : ram : 0x100000-0x10FFFF"))
-			if holecompleted_changed and holecompleted_curr == 1 and holecompleted_prev == 0 then return true, 253 end
+			if get_setting("GolfSwapOnHoleEnd") then
+				-- to compensate for ignoring the first stroke, we shuffle one more time on a completed hole
+				local holecompleted_changed, holecompleted_curr, holecompleted_prev = update_prev('stagecompleted', memory.read_u8(0x007085, "m68000 : ram : 0x100000-0x10FFFF"))
+				if holecompleted_changed and holecompleted_curr == 1 and holecompleted_prev == 0 then return true, 253 end
+				end
 			end,
 		CanHaveInfiniteLives=true,
+		settings={'GolfSwapOnHoleEnd'},
 		p1livesaddr=function() return 0x00D572 end, -- holes remaining
 		LivesWhichRAM=function() return "m68000 : ram : 0x100000-0x10FFFF" end,
 		maxlives=function() return 69 end,
@@ -10299,12 +10306,31 @@ local gamedata = {
 		-- There are actual HP/damage mechanics in this game, but it feels wrong to shuffle someone twice for a single stroke?
 		-- Food address is 0x00D7F0 if someone wants to fight me over that
 		p1gethp=function() return (0 - memory.read_u8(0x00D9B2, "WRAM")) end,
-		-- Swapping on losing lives is irrelevant when you get a stroke when you lose a life anyway.
-		-- This could probably use health_swap but I want max/min hp for error checking ;-;
-		-- p1getlc=function() return memory.read_u8(0x00D7F4, "WRAM") end,
-		p1getlc=function() return 1 end,
+		-- Lives only matter in the final fight, and only if we want them to.
+		p1getlc=function() if get_setting("KirbysDreamCourseDedede") and memory.read_u8(0x00D7BE, "WRAM") == 0x08 then return memory.read_u8(0x00D7F4, "WRAM") else return 1 end end,
 		maxhp=function() return -1 end,
 		minhp=-99,
+		other_swaps=function()
+			-- Extra game over swap for the Dedede fight
+			if memory.read_u8(0x00D7BE, "WRAM") == 0x08 then
+				local game_state_changed, game_state_curr = update_prev("game_state", memory.read_u8(0x004F9D, "WRAM"))
+				if game_state_changed then
+					-- 9B is the game over screen, which is an appropriate point to shuffle
+					if game_state_curr == 0x9B then return true end
+					-- 0x8E is the course select screen, which comes after the continue screen, which is also the point at which a player with 0 lives would be given 2 lives
+					-- so we should spot-fix it to be a larger number of lives. Practically this shouldn't matter, but it's nice damnit
+					if game_state_curr == 0x8E and get_setting("InfiniteLives") then memory.writebyte(0x00D7F4, 69, "WRAM") end
+				end
+			-- Maybe swap on hole changes as well
+			elseif get_setting("GolfSwapOnHoleEnd") then
+				-- holes are 0-indexed so this won't shuffle going into C1H1 c:
+				local hole_changed = update_prev("hole", memory.read_u8(0x06A5E, "WRAM"))
+				if hole_changed then return true end
+			end
+		end,
+		settings={'InfiniteLives','KirbysDreamCourseDedede','GolfSwapOnHoleEnd'},
+		-- Don't shuffle during demos!
+		is_valid_gamestate=function() return memory.read_u8(0x0000C2, "WRAM") ~= 0x01 end,
 		CanHaveInfiniteLives=true,
 		p1livesaddr=function() return 0x00D7F4 end,
 		LivesWhichRAM=function() return "WRAM" end,
