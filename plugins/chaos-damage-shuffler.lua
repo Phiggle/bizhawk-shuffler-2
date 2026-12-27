@@ -3701,9 +3701,9 @@ local gamedata = {
 			local mode = memory.read_u8(0x0BFD, "IWRAM")
 			-- not demo, ghost replay
 			if mode == 3 or mode == 7 then return false end
-			local substate = memory.read_u8(0x0BFB, "IWRAM")
-			-- countdown, active race, or crashed
-			return substate == 3 or substate == 5 or substate == 10
+			local _, substate, prev_substate = update_prev('substate', memory.read_u8(0x0BFB, "IWRAM"))
+			-- countdown, racing, crashed, (maybe just lost)
+			return substate == 3 or substate == 5 or substate == 10 or prev_substate == 5
 		end,
 		p1gethp = function()
 			local offset = memory.read_u8(0x131CF, "EWRAM") * 0xCC
@@ -3724,6 +3724,11 @@ local gamedata = {
 			return memory.read_s16_le(0x12DEA + offset, "EWRAM") > 0
 				and memory.read_u8(0x12E1F + offset, "EWRAM") == 1
 				and memory.read_u8(0x12E20 + offset, "EWRAM") ~= 0
+		end,
+		other_swaps = function()
+			-- state pre-filtered by gmode checks
+			-- ranked out w/o crashing, wait for fadeout
+			return memory.read_u8(0x0BFB, "IWRAM") == 8, 90
 		end,
 		delay = 30,
 		grace = 120,
