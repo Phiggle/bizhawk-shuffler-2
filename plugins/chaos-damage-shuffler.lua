@@ -13,6 +13,7 @@ plugin.settings =
 	{ name='DebugSingleGame', type='boolean', label='Debugging: Rearm the shuffler logic even if no new game was loaded' },
 	{ name='SMW2YI_MiniBonusSwaps', type='boolean', label="Yoshi's Island: Shuffle on Mini Battle damage/loss", default=true},
 	{ name='IceClimberBonusSwaps', type='boolean', label="Ice Climber (NES): Shuffle on failing the bonus game"},
+	{ name='DurableNatalya', type='boolean', label="GoldenEye (N64): Give Natalya more health" },
 	{ name='LittleSamsonReviveFellas', type='boolean', label="QoL: Revive allies on swapping in after death"},
 	{ name='AdamantiumRageEnhanceHealing', type='boolean', label="QoL: Wolverine Adamantium Rage SNES: Greatly increases regeneration rate" },
 	{ name='GQ1NoRandomEncounters', type='boolean', label="QoL: Gargoyle's Quest 1: No random encounters" },
@@ -7318,6 +7319,42 @@ local gamedata = {
 		other_swaps = function() return false end,
 		delay = 15,
 		grace = 90,
+		cheats = {
+			DurableNatalya = {
+				func = function(data)
+					local level_id = memory.read_s32_be(0x02A8F8, "RDRAM")
+					local target_id = data.natalya_ids[level_id]
+					if not target_id then return end -- only check specified levels
+					
+					local pool_addr = data.get_addr(memory.read_u32_be(0x02CC64, "RDRAM"))
+					local pool_size = memory.read_s32_be(0x02CC68, "RDRAM")
+					if not pool_addr then return end -- just in case
+					
+					for i = 0, pool_size - 1 do
+						-- check each potential npc entry
+						local entry_addr = pool_addr + i * 0x1DC
+						-- ensure the entry has valid data and matches the target id
+						if memory.read_u32_be(entry_addr + 0x1C, "RDRAM") ~= 0x0
+							and memory.read_s16_be(entry_addr, "RDRAM") == target_id
+						then
+							local health_addr, target = entry_addr + 0x100, data.target_health
+							if memory.readfloat(health_addr, true, "RDRAM") < target then
+								memory.writefloat(health_addr, target, true, "RDRAM")
+							end
+							break -- target was found, skip other entries
+						end
+					end
+				end,
+				get_addr = function(pointer, offset)
+					if pointer >> 24 ~= 0x80 then return nil end
+					return (pointer & 0x7FFFFF) + (offset or 0)
+				end,
+				-- natalya's per-level id (bunker 2, archives, jungle, control)
+				natalya_ids = {[13] = 0, [16] = 0, [21] = 1, [22] = 0},
+				-- target 'max health' value, damage accumulates up towards this value
+				target_health = 40.0,
+			},
+		},
 		-- OTHER NOTES:
 		-- 0x079EE[0/4/8/C]: pointers to p1/2/3/4 data
 		--   data size is 0x2A80 (10880) bytes?
@@ -7327,6 +7364,10 @@ local gamedata = {
 		-- 0x02A8DC is 1 during active gameplay, 0 during demos/ending
 		-- 0x065378 is set to 1 while pointers change
 		--   newly-allocated health values are defaulted to 1.0 + 0.0
+		-- 0x02A8F8 is the single-player level id, -1 if n/a
+		-- 0x02CC64 is a pointer to the level's npc data pool
+		--   0x02CC68 is the pool size (num entries), entry size is 0x1DC
+		--   the pointer at +0x1C is set to zero for uninitialised entries
 	},
 	['HammerinHarry_NES']={ -- Hammerin' Harry, NES
 		func=singleplayer_withlives_swap,
